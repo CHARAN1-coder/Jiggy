@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jiggy | Image Puzzle</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Outfit', sans-serif;
+            background: #09090b;
+            color: #fafafa;
+            min-height: 100vh;
+            margin: 0;
+            overflow-x: hidden;
+        }
+
+        .puzzle-board {
+            display: grid;
+            gap: 2px;
+            background: #18181b;
+            border: 4px solid #27272a;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            transition: all 0.3s ease;
+        }
+
+        .puzzle-piece {
+            aspect-ratio: 1 / 1;
+            cursor: grab;
+            background-size: var(--bg-size);
+            background-position: var(--bg-pos);
+            transition: transform 0.2s, box-shadow 0.2s, filter 0.3s;
+            border: 1px solid rgba(255,255,255,0.05);
+            position: relative;
+        }
+
+        .puzzle-piece::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: rgba(59, 130, 246, 0);
+            transition: background 0.2s;
+        }
+
+        .puzzle-piece:active {
+            cursor: grabbing;
+            transform: scale(0.98);
+            z-index: 10;
+        }
+
+        .puzzle-piece.dragging {
+            opacity: 0.4;
+            filter: grayscale(0.5);
+        }
+
+        .puzzle-piece.correct {
+            cursor: default;
+            border: none;
+        }
+        
+        .puzzle-piece.correct::after {
+            background: rgba(34, 197, 94, 0.05);
+        }
+
+        .drop-zone {
+            outline: 2px solid #3b82f6;
+            outline-offset: -4px;
+            transform: scale(1.02);
+            z-index: 5;
+        }
+
+        .glass {
+            background: rgba(18, 18, 20, 0.8);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        #image-preview {
+            max-width: 150px;
+            max-height: 150px;
+            object-fit: cover;
+            border-radius: 8px;
+        }
+
+        .shake {
+            animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+        }
+
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center py-10 px-4">
+
+    <!-- Header -->
+    <div class="text-center mb-10">
+        <h1 class="text-4xl font-bold tracking-tight mb-1">JIGGY</h1>
+        <p class="text-zinc-500 text-sm font-medium uppercase tracking-[0.2em]">Created by Charan</p>
+    </div>
+
+    <!-- Setup View -->
+    <div id="setup-view" class="w-full max-w-md space-y-6">
+        <div class="glass p-8 rounded-3xl text-center">
+            <div id="upload-area" class="border-2 border-dashed border-zinc-800 rounded-2xl p-10 hover:border-blue-500/50 transition-all cursor-pointer group mb-6">
+                <input type="file" id="file-input" class="hidden" accept="image/*">
+                <div id="upload-prompt">
+                    <i class="fas fa-cloud-upload-alt text-4xl text-zinc-700 group-hover:text-blue-500 mb-4 transition-colors"></i>
+                    <p class="text-zinc-400 font-medium">Drop an image or click to browse</p>
+                </div>
+                <div id="preview-container" class="hidden flex flex-col items-center">
+                    <img id="image-preview" src="" alt="Preview">
+                    <button onclick="resetUpload()" class="mt-3 text-xs text-red-400 hover:text-red-300 font-bold uppercase">Change Image</button>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-3 mb-8">
+                <button onclick="setLevel(3)" class="level-btn py-3 rounded-xl bg-zinc-900 border border-zinc-800 text-sm font-bold hover:border-blue-500 transition-all" data-level="3">3x3<br><span class="text-[10px] text-zinc-500 font-normal">Easy</span></button>
+                <button onclick="setLevel(4)" class="level-btn py-3 rounded-xl bg-zinc-900 border border-zinc-800 text-sm font-bold hover:border-blue-500 transition-all border-blue-500" data-level="4">4x4<br><span class="text-[10px] text-zinc-500 font-normal">Medium</span></button>
+                <button onclick="setLevel(5)" class="level-btn py-3 rounded-xl bg-zinc-900 border border-zinc-800 text-sm font-bold hover:border-blue-500 transition-all" data-level="5">5x5<br><span class="text-[10px] text-zinc-500 font-normal">Hard</span></button>
+            </div>
+
+            <button onclick="generatePuzzle()" id="start-btn" disabled class="w-full py-4 bg-blue-600 disabled:bg-zinc-800 disabled:text-zinc-600 text-white font-bold rounded-xl shadow-lg shadow-blue-900/20 transition-all active:scale-95">
+                GENERATE PUZZLE
+            </button>
+        </div>
+    </div>
+
+    <!-- Game View -->
+    <div id="game-view" class="hidden w-full max-w-5xl flex flex-col lg:flex-row gap-10 items-start">
+        <div class="flex-1 w-full order-2 lg:order-1">
+            <div id="board" class="puzzle-board mx-auto"></div>
+            <div class="flex justify-center mt-6 gap-4">
+                <button onclick="shuffleBoard()" class="px-6 py-2 bg-zinc-900 border border-zinc-800 rounded-full text-xs font-bold text-zinc-400 hover:text-white hover:border-zinc-600 transition-all">
+                    <i class="fas fa-random mr-2"></i> SHUFFLE
+                </button>
+                <button onmousedown="showHint(true)" onmouseup="showHint(false)" onmouseleave="showHint(false)" class="px-6 py-2 bg-zinc-900 border border-zinc-800 rounded-full text-xs font-bold text-zinc-400 hover:text-white hover:border-zinc-600 transition-all">
+                    <i class="fas fa-eye mr-2"></i> HOLD FOR HINT
+                </button>
+            </div>
+        </div>
+
+        <div class="w-full lg:w-80 space-y-6 order-1 lg:order-2">
+            <div class="glass p-6 rounded-2xl">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="font-bold text-sm uppercase tracking-wider text-zinc-500">Live Stats</h3>
+                    <span id="timer" class="text-blue-500 font-mono font-bold text-lg">00:00</span>
+                </div>
+                <div class="space-y-4">
+                    <div>
+                        <div class="flex justify-between text-[10px] font-bold text-zinc-500 uppercase mb-1">
+                            <span>Pieces Placed</span>
+                            <span id="progress-text">0/16</span>
+                        </div>
+                        <div class="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
+                            <div id="progress-bar" class="h-full bg-blue-500 transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="glass p-6 rounded-2xl hidden lg:block">
+                <h3 class="font-bold text-sm uppercase tracking-wider text-zinc-500 mb-3">Goal</h3>
+                <div class="relative overflow-hidden rounded-lg">
+                    <img id="target-hint" class="w-full grayscale opacity-30" src="">
+                    <div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <i class="fas fa-image text-zinc-800 text-3xl"></i>
+                    </div>
+                </div>
+            </div>
+
+            <button onclick="location.reload()" class="w-full py-3 bg-zinc-900 border border-zinc-800 rounded-xl text-zinc-500 font-bold hover:text-red-400 transition-all">
+                EXIT SESSION
+            </button>
+        </div>
+    </div>
+
+    <!-- Win Modal -->
+    <div id="win-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 hidden flex items-center justify-center p-6">
+        <div class="glass max-w-sm w-full p-10 rounded-[40px] text-center border-blue-500/30 shadow-2xl">
+            <div class="w-20 h-20 bg-green-500/10 text-green-500 rounded-full flex items-center justify-center mx-auto mb-6 border border-green-500/30">
+                <i class="fas fa-check-double text-3xl"></i>
+            </div>
+            <h2 class="text-3xl font-bold mb-2">Puzzle Solved</h2>
+            <p class="text-zinc-500 mb-8">Expertly completed in <span id="final-time" class="text-white font-bold">0s</span>.</p>
+            <button onclick="location.reload()" class="w-full py-4 bg-blue-600 text-white font-bold rounded-2xl shadow-xl shadow-blue-500/20 hover:bg-blue-500 transition-all">Start New Mission</button>
+        </div>
+    </div>
+
+    <script>
+        let gridSize = 4;
+        let imageUrl = '';
+        let timerInterval;
+        let seconds = 0;
+        let isComplete = false;
+
+        const uploadArea = document.getElementById('upload-area');
+        const fileInput = document.getElementById('file-input');
+        const preview = document.getElementById('image-preview');
+        const startBtn = document.getElementById('start-btn');
+
+        uploadArea.onclick = () => fileInput.click();
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    imageUrl = event.target.result;
+                    preview.src = imageUrl;
+                    document.getElementById('upload-prompt').classList.add('hidden');
+                    document.getElementById('preview-container').classList.remove('hidden');
+                    startBtn.disabled = false;
+                };
+                reader.readAsDataURL(file);
+            }
+        };
+
+        function resetUpload() {
+            imageUrl = '';
+            fileInput.value = '';
+            document.getElementById('upload-prompt').classList.remove('hidden');
+            document.getElementById('preview-container').classList.add('hidden');
+            startBtn.disabled = true;
+        }
+
+        function setLevel(n) {
+            gridSize = n;
+            document.querySelectorAll('.level-btn').forEach(btn => {
+                btn.classList.remove('border-blue-500');
+                if (parseInt(btn.dataset.level) === n) btn.classList.add('border-blue-500');
+            });
+        }
+
+        function generatePuzzle() {
+            document.getElementById('setup-view').classList.add('hidden');
+            document.getElementById('game-view').classList.remove('hidden');
+            document.getElementById('target-hint').src = imageUrl;
+
+            const board = document.getElementById('board');
+            board.style.gridTemplateColumns = `repeat(${gridSize}, 1fr)`;
+            
+            const containerSize = Math.min(window.innerWidth - 40, 600);
+            board.style.width = `${containerSize}px`;
+            board.style.height = `${containerSize}px`;
+
+            shuffleBoard();
+            startTimer();
+        }
+
+        function shuffleBoard() {
+            if (isComplete) return;
+            const board = document.getElementById('board');
+            const pieceIndices = Array.from({length: gridSize * gridSize}, (_, i) => i);
+            const shuffled = pieceIndices.sort(() => Math.random() - 0.5);
+
+            board.innerHTML = '';
+            shuffled.forEach((pieceIdx, currentPos) => {
+                const div = document.createElement('div');
+                div.className = 'puzzle-piece';
+                div.draggable = true;
+                div.dataset.correctIndex = pieceIdx;
+                
+                const row = Math.floor(pieceIdx / gridSize);
+                const col = pieceIdx % gridSize;
+                const xPercent = (col / (gridSize - 1)) * 100;
+                const yPercent = (row / (gridSize - 1)) * 100;
+
+                div.style.backgroundImage = `url(${imageUrl})`;
+                div.style.backgroundSize = `${gridSize * 100}% ${gridSize * 100}%`;
+                div.style.backgroundPosition = `${xPercent}% ${yPercent}%`;
+
+                div.addEventListener('dragstart', handleDragStart);
+                div.addEventListener('dragover', handleDragOver);
+                div.addEventListener('drop', handleDrop);
+                div.addEventListener('dragenter', (e) => e.currentTarget.classList.add('drop-zone'));
+                div.addEventListener('dragleave', (e) => e.currentTarget.classList.remove('drop-zone'));
+                
+                board.appendChild(div);
+            });
+            checkWin();
+        }
+
+        let draggedElement = null;
+
+        function handleDragStart(e) {
+            if (isComplete) { e.preventDefault(); return; }
+            draggedElement = e.currentTarget;
+            e.dataTransfer.effectAllowed = 'move';
+            e.currentTarget.classList.add('dragging');
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            const targetElement = e.currentTarget;
+            targetElement.classList.remove('drop-zone');
+
+            if (targetElement && draggedElement && targetElement !== draggedElement) {
+                // Swap Backgrounds
+                const tempBg = draggedElement.style.backgroundPosition;
+                draggedElement.style.backgroundPosition = targetElement.style.backgroundPosition;
+                targetElement.style.backgroundPosition = tempBg;
+
+                // Swap indices
+                const tempIdx = draggedElement.dataset.correctIndex;
+                draggedElement.dataset.correctIndex = targetElement.dataset.correctIndex;
+                targetElement.dataset.correctIndex = tempIdx;
+
+                checkWin();
+            }
+            draggedElement.classList.remove('dragging');
+        }
+
+        function showHint(active) {
+            const board = document.getElementById('board');
+            if (active) {
+                board.style.opacity = "0.2";
+                board.style.filter = "blur(4px)";
+                document.body.style.backgroundImage = `url(${imageUrl})`;
+                document.body.style.backgroundSize = "contain";
+                document.body.style.backgroundRepeat = "no-repeat";
+                document.body.style.backgroundPosition = "center";
+            } else {
+                board.style.opacity = "1";
+                board.style.filter = "none";
+                document.body.style.backgroundImage = "none";
+            }
+        }
+
+        function checkWin() {
+            const allPieces = document.querySelectorAll('.puzzle-piece');
+            let correct = 0;
+
+            allPieces.forEach((p, idx) => {
+                if (parseInt(p.dataset.correctIndex) === idx) {
+                    p.classList.add('correct');
+                    correct++;
+                } else {
+                    p.classList.remove('correct');
+                }
+            });
+
+            const progress = Math.round((correct / (gridSize * gridSize)) * 100);
+            document.getElementById('progress-bar').style.width = progress + '%';
+            document.getElementById('progress-text').innerText = `${correct} / ${gridSize * gridSize}`;
+
+            if (correct === gridSize * gridSize && seconds > 0) {
+                isComplete = true;
+                clearInterval(timerInterval);
+                setTimeout(showWin, 600);
+            }
+        }
+
+        function startTimer() {
+            seconds = 0;
+            timerInterval = setInterval(() => {
+                seconds++;
+                const mins = Math.floor(seconds / 60).toString().padStart(2, '0');
+                const secs = (seconds % 60).toString().padStart(2, '0');
+                document.getElementById('timer').innerText = `${mins}:${secs}`;
+            }, 1000);
+        }
+
+        function showWin() {
+            document.getElementById('final-time').innerText = document.getElementById('timer').innerText;
+            document.getElementById('win-modal').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
